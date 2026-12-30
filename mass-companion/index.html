@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mass Companion Documentation | Falling With Style</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <div class="brand">
+        <img src="icon.png" alt="Mass Companion icon">
+        <div>
+          <h1>Mass Companion</h1>
+          <p>Documentation for UE 5.7, 5.8, and 5.9 (Win64) &middot; v1.0.0</p>
+        </div>
+      </div>
+      <nav class="top-links">
+        <a class="btn" href="../">All Plugins</a>
+        <a class="btn" href="https://github.com/SylarAtomic/falling-with-style/releases/tag/mass-companion-v1.0.0" target="_blank" rel="noopener">Win64 Demo</a>
+        <a class="btn btn-primary" href="https://discord.gg/sVHjg5qYwW" target="_blank" rel="noopener">Discord Support</a>
+      </nav>
+    </header>
+
+    <main>
+      <p>
+        Mass Companion adds Blueprint nodes, Mass Signals, Spatial Queries, an interactive PIE Live Entity Inspector, and a <code>UMassEntityConfigAsset</code> Pre-Flight Validator for Unreal Engine's Mass Entity framework across UE 5.7, 5.8, and 5.9 on Windows (Win64). It complements Epic's built-in Mass Debugger (<code>Tools &gt; Debug &gt; Mass Debugger</code>) and MassInsights without replacing them.
+      </p>
+
+      <nav class="toc" aria-label="Contents">
+        <a href="#install">Installation</a>
+        <a href="#handles">Handles &amp; Lifecycle</a>
+        <a href="#fragments">Fragments &amp; Tags</a>
+        <a href="#picking">ISM &amp; Actor Picking</a>
+        <a href="#signals">Mass Signals</a>
+        <a href="#queries">Spatial Queries</a>
+        <a href="#inspector">Live PIE Inspector</a>
+        <a href="#validator">Config Validator</a>
+      </nav>
+
+      <h2 id="install">Installation &amp; Requirements</h2>
+      <ul>
+        <li>Supported Engine Versions: Unreal Engine 5.7, 5.8, and 5.9 (Win64).</li>
+        <li>Built-in Engine Plugin Dependencies: <code>MassGameplay</code> and <code>DataValidation</code> (enabled automatically with the plugin; zero third-party plugin dependencies).</li>
+        <li>Module Split (Shipping-safe):
+          <ul>
+            <li><code>MassCompanionRuntime</code> (Runtime): Blueprint library, handle wrapper, ISM/Actor resolver, spatial queries, and signal bridge. Zero editor or DataValidation dependencies.</li>
+            <li><code>MassCompanionUncooked</code> (UncookedOnly): Custom <code>UK2Node</code> Blueprint graph nodes (stripped automatically from Shipping builds).</li>
+            <li><code>MassCompanionEditor</code> (Editor): Live PIE Entity Inspector and Config Pre-Flight Validator.</li>
+          </ul>
+        </li>
+      </ul>
+
+      <h3>Mass Visualization Processor Setup (UE 5.7 to 5.9)</h3>
+      <p>
+        In new UE 5.7 to 5.9 projects, Epic's Mass visualization processors default to <code>bAutoRegisterWithProcessingPhases = false</code>. If spawned ISM Mass entities do not render, add the following to <code>Config/DefaultMass.ini</code>:
+      </p>
+      <pre><code>[/Script/MassLOD.MassLODCollectorProcessor]
+bAutoRegisterWithProcessingPhases=true
+
+[/Script/MassRepresentation.MassVisualizationLODProcessor]
+bAutoRegisterWithProcessingPhases=true
+
+[/Script/MassRepresentation.MassVisualizationProcessor]
+bAutoRegisterWithProcessingPhases=true</code></pre>
+
+      <h2 id="handles">1. Entity Handles &amp; Lifecycle</h2>
+      <p>
+        Unreal's <code>FMassEntityHandle</code> is not <code>BlueprintType</code> in UE 5.7. Mass Companion exposes <code>FMassCompanionEntityHandle</code> (<code>Index</code> + <code>SerialNumber</code>, 8 bytes) across UE 5.7 to 5.9 with implicit C++ conversions to and from <code>FMassEntityHandle</code>.
+      </p>
+      <h3>Blueprint Functions (<code>Mass Companion|Lifecycle</code> &amp; <code>Mass Companion|Handle</code>)</h3>
+      <ul>
+        <li><code>SpawnMassEntityFromConfig</code> / <code>SpawnMassEntitiesFromConfig</code>: Spawns one or many entities from a <code>UMassEntityConfigAsset</code> with initial transforms written before observers run. Rejects re-entrant calls while <code>FMassEntityManager::IsProcessing()</code> is true.</li>
+        <li><code>DestroyMassEntity</code> / <code>DestroyMassEntities</code>: Deduplicates handles, checks <code>IsEntityActive()</code>, and automatically defers via <code>EntityManager.Defer()</code> if called during Mass processing.</li>
+        <li><code>IsMassEntityAlive</code>: Validates both handle fields and live serial-number match in <code>FMassEntityManager</code>.</li>
+        <li><code>MakeMassCompanionEntityHandle</code>, <code>BreakMassCompanionEntityHandle</code>, <code>==</code>, <code>!=</code>, and <code>ToString</code>.</li>
+      </ul>
+
+      <h2 id="fragments">2. Typed Fragments &amp; Tags (<code>UK2Node</code>)</h2>
+      <h3>Custom Blueprint Graph Nodes</h3>
+      <ul>
+        <li><strong>Get Mass Fragment</strong> (<code>UK2Node_GetMassFragment</code>): Pick any <code>USTRUCT(BlueprintType)</code> deriving from <code>FMassFragment</code>. Outputs a typed struct pin matching your fragment alongside <code>Found</code> and <code>Not Found</code> exec pins.</li>
+        <li><strong>Set Mass Fragment</strong> (<code>UK2Node_SetMassFragment</code>): Pick any <code>BlueprintType</code> <code>FMassFragment</code>, pass a typed struct value, and optionally enable <code>Add If Missing</code>. Defers structural additions or writes safely when Mass is processing.</li>
+        <li><strong>Has / Add / Remove Mass Tag</strong> (<code>UK2Node_MassTagOp</code>): Filtered strictly to archetype-backed <code>FMassTag</code> structs (excluding UE 5.8+ per-entity <code>FMassSparseTag</code>).</li>
+      </ul>
+
+      <h3>Built-in Engine Fragment Helpers</h3>
+      <p>
+        Epic's core engine fragments (<code>FTransformFragment</code>, <code>FMassVelocityFragment</code>, <code>FAgentRadiusFragment</code>) are not <code>BlueprintType</code>, and <code>FMassVelocityFragment::Value</code> is not a <code>UPROPERTY</code>. Mass Companion provides dedicated Blueprint helpers:
+      </p>
+      <ul>
+        <li><code>GetMassEntityTransform</code> / <code>SetMassEntityTransform</code></li>
+        <li><code>GetMassEntityVelocity</code> / <code>SetMassEntityVelocity</code></li>
+        <li><code>GetMassEntityAgentRadius</code></li>
+      </ul>
+
+      <h2 id="picking">3. ISM &amp; Actor Picking (<code>FHitResult</code> to Entity Handle)</h2>
+      <ul>
+        <li><code>ResolveMassEntityFromHitResult</code>: Checks whether a hit component is a Mass-managed <code>UInstancedStaticMeshComponent</code> (using a lazily rebuilt <code>InstanceIndex</code> cache invalidated by <code>ComponentInstanceIdTouchCounter</code>) or a Mass-backed <code>AActor</code> (<code>UMassActorSubsystem</code>).</li>
+        <li><code>ResolveMassEntityFromISMInstance</code> / <code>ResolveMassEntityFromActor</code>: Direct lookup helpers.</li>
+        <li><code>PickMassEntityAlongRay</code>: Ray-sphere fallback over <code>FTransformFragment</code> chunks so picking works even when Mass ISMs use <code>NoCollision</code>.</li>
+      </ul>
+
+      <h2 id="signals">4. Mass Signals in Blueprints</h2>
+      <h3>Sending Signals (<code>Mass Companion|Signals</code>)</h3>
+      <ul>
+        <li><code>SendMassSignal</code> / <code>SendMassSignalToEntities</code></li>
+        <li><code>DelaySendMassSignal</code> / <code>DelaySendMassSignalToEntities</code></li>
+      </ul>
+      <p>
+        All sends filter through <code>IsEntityActive()</code>, deduplicate handles, defer safely during Mass processing, and defer nested delayed sends or new signal names raised inside an active callback so they never collide with <code>UMassSignalSubsystem::Tick()</code> or reallocate <code>NamedSignals</code> mid-broadcast.
+      </p>
+
+      <h3>Listening in Blueprints (<code>UMassCompanionSignalListenerComponent</code>)</h3>
+      <ol>
+        <li>Add <strong>Mass Companion Signal Listener</strong> to any Actor or Blueprint.</li>
+        <li>Add signal <code>FName</code> entries to <code>SignalsToListen</code> (auto-subscribed on <code>BeginPlay</code>) or call <code>SubscribeToSignal</code> / <code>UnsubscribeFromSignal</code> at runtime.</li>
+        <li>Bind <code>OnSignalReceived (FName SignalName, const TArray&lt;FMassCompanionEntityHandle&gt;&amp; Entities)</code>.</li>
+      </ol>
+      <p>
+        Worker-thread Mass signals are automatically marshaled onto the GameThread, stale handles from delayed signals are filtered out via <code>IsEntityActive()</code>, and queued deliveries are cancelled immediately on unsubscribe or <code>EndPlay</code>.
+      </p>
+
+      <h2 id="queries">5. Spatial Queries (<code>Mass Companion|Query</code>)</h2>
+      <ul>
+        <li><code>QueryMassEntitiesInSphere (Center, Radius, Filter)</code></li>
+        <li><code>QueryMassEntitiesInBox (Box, Filter)</code></li>
+      </ul>
+      <p><code>FMassCompanionQueryFilter</code> supports:</p>
+      <ul>
+        <li><code>RequiredFragments</code> / <code>ExcludedFragments</code>: Archetype-backed <code>FMassFragment</code> subclasses (null or unsupported required entries safely return empty rather than broadening results).</li>
+        <li><code>RequiredTags</code> / <code>ExcludedTags</code>: Archetype-backed <code>FMassTag</code> subclasses.</li>
+        <li><code>MaxResults</code> (<code>&lt;= 0</code> for unlimited) and <code>bSortByDistance</code> (closest-first ordering).</li>
+      </ul>
+      <p>
+        Spatial queries never flush unrelated pending deferred Mass commands (<code>SetFlushDeferredCommands(false)</code>) and return empty safely if called while <code>EntityManager.IsProcessing()</code> is true.
+      </p>
+
+      <h2 id="inspector">6. Live PIE Entity Inspector</h2>
+      <p>Open <code>Tools &gt; Mass Companion &gt; Mass Companion Live Inspector</code> while PIE or Simulate-in-Editor is running:</p>
+      <ul>
+        <li><strong>Pick Entity in PIE</strong>: Toggle on and click any Mass entity in the active PIE viewport (physics hit resolution first, then zero-collision ray pick).</li>
+        <li><strong>Pick Center Ray</strong>: Picks the entity closest to the PIE camera center ray.</li>
+        <li><strong>Pin / Watch Entities</strong>: Pin multiple entities to the top bar to switch quickly, watch live <code>[DEAD]</code> transitions, and highlight pinned entities in yellow (selected entity in cyan).</li>
+        <li><strong>Refresh Rate</strong>: Switch between <code>10 Hz</code>, <code>4 Hz</code>, <code>2 Hz</code>, or <code>Paused</code> across editable, built-in, and read-only cards.</li>
+        <li><strong>Send Signal</strong>: Type any signal name (or choose from Recent) to raise it directly on the selected entity.</li>
+        <li><strong>Tags &amp; Fragments</strong>: Add or remove tags live, edit Transform/Velocity/AgentRadius, and live-edit reflected <code>EditAnywhere</code> fragment properties via <code>IStructureDetailsView</code> with single-property merge so ticking sibling fields are not overwritten.</li>
+      </ul>
+
+      <h2 id="validator">7. Mass Entity Config Pre-Flight Validator</h2>
+      <p>Mass Companion validates <code>UMassEntityConfigAsset</code> assets in two places:</p>
+      <ol>
+        <li><strong>Unreal Data Validation</strong> (<code>UMassCompanionEntityConfigValidator</code>): Hooks into <strong>Asset Actions &gt; Validate Assets</strong>, asset save (when <em>Editor Preferences &gt; Data Validation &gt; Validate On Save</em> is enabled), and headless Data Validation commandlets.</li>
+        <li><strong>Project-Wide Audit Panel</strong> (<code>Tools &gt; Mass Companion &gt; Mass Companion Config Validator</code>): Scans all <code>UMassEntityConfigAsset</code> assets under <code>/Game</code> (or plugins), groups <code>[FAIL]</code> / <code>[WARN]</code> / <code>[PASS]</code> results, filters by severity, and opens any asset directly in the Asset Editor.</li>
+      </ol>
+
+      <div class="note">
+        Dry-run audits use transient trait duplicates in an isolated Editor audit world so original assets are never modified. Traits that intentionally skip <code>BuildTemplate</code> in Editor worlds (such as <code>UMassStateTreeTrait</code>) are not evaluated without a game world.
+      </div>
+
+      <h3>Checks Performed</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Severity</th>
+            <th>What It Catches</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>NullConfigAsset</code> / <code>AssetLoadFailed</code> / <code>AuditWorldUnavailable</code></td>
+            <td>Error</td>
+            <td>Invalid config pointer, failed AssetRegistry load, or missing <code>UMassEntitySubsystem</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ParentCycle</code></td>
+            <td>Error</td>
+            <td>Circular <code>Parent</code> inheritance between config assets.</td>
+          </tr>
+          <tr>
+            <td><code>NullTraitEntry</code></td>
+            <td>Error</td>
+            <td><code>nullptr</code> slot in <code>Traits</code> (such as a deleted or renamed C++ trait class).</td>
+          </tr>
+          <tr>
+            <td><code>MissingDependency</code></td>
+            <td>Error</td>
+            <td>Trait requires a fragment or tag not provided by any trait in that target net mode (with fix hints).</td>
+          </tr>
+          <tr>
+            <td><code>RequiredTypeRemoved</code></td>
+            <td>Error</td>
+            <td>Trait requires an element explicitly removed by another trait.</td>
+          </tr>
+          <tr>
+            <td><code>TraitValidationFailed</code></td>
+            <td>Error</td>
+            <td>Trait's <code>ValidateTemplate()</code> returned <code>false</code> (includes <code>DefaultMass.ini</code> hint for <code>UMassLODCollectorTrait</code>).</td>
+          </tr>
+          <tr>
+            <td><code>EmptyVisualizationMeshes</code> / <code>NullVisualizationMesh</code> / <code>NullVisualizationISMComponentClass</code></td>
+            <td>Error</td>
+            <td><code>StaticMeshInstance</code> LOD missing a valid <code>UStaticMesh</code> or <code>ISMComponentClass</code> (respects <code>bRequireValidStaticMeshInstanceDesc</code>).</td>
+          </tr>
+          <tr>
+            <td><code>MissingHighResTemplateActor</code> / <code>MissingLowResTemplateActor</code></td>
+            <td>Error</td>
+            <td>Spawned-actor LOD configured with a null template actor class.</td>
+          </tr>
+          <tr>
+            <td><code>InvalidSkinnedMeshDesc</code></td>
+            <td>Error</td>
+            <td>(UE 5.8+) <code>SkinnedMeshInstance</code> LOD with an empty or incomplete skinned mesh descriptor.</td>
+          </tr>
+          <tr>
+            <td><code>EmptyConfig</code></td>
+            <td>Warning</td>
+            <td>Zero traits across the asset and its parent chain.</td>
+          </tr>
+          <tr>
+            <td><code>DisabledTrait</code></td>
+            <td>Warning</td>
+            <td>(UE 5.8+) Trait has <code>ValidTargetConfig = None</code> and never executes in any net mode.</td>
+          </tr>
+          <tr>
+            <td><code>DuplicateTraitOnConfig</code></td>
+            <td>Warning</td>
+            <td>Duplicate trait class with overlapping target flags on the same asset.</td>
+          </tr>
+          <tr>
+            <td><code>DuplicateFragmentProvider</code></td>
+            <td>Warning</td>
+            <td>Two distinct traits in the same target mode adding the same non-tag element.</td>
+          </tr>
+          <tr>
+            <td><code>ZeroLODMaxCount</code></td>
+            <td>Warning</td>
+            <td>Active non-<code>Off</code> visualization LODs all have <code>LODMaxCount &lt;= 0</code>.</td>
+          </tr>
+          <tr>
+            <td><code>NonBlueprintTypeFragment</code></td>
+            <td>Info</td>
+            <td>Custom project fragment not Blueprint-accessible (will not appear in Get/Set K2 nodes).</td>
+          </tr>
+          <tr>
+            <td><code>SparseFragmentAdvisory</code> / <code>SparseTagAdvisory</code></td>
+            <td>Info</td>
+            <td>(UE 5.8+) Notes when sparse elements are present on the config.</td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+
+    <footer>
+      <span>&copy; Falling With Style &middot; Mass Companion v1.0.0</span>
+      <span><a href="../">Studio Hub</a> &middot; <a href="https://discord.gg/sVHjg5qYwW" target="_blank" rel="noopener">Discord Support</a></span>
+    </footer>
+  </div>
+</body>
+</html>
