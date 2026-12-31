@@ -91,7 +91,7 @@
       <h3>Procedural &amp; Blueprint API</h3>
       <ul>
         <li><code>AddBoxObstacle</code> / <code>AddCircleObstacle</code> / <code>AddCellsObstacle</code>: Returns an 8-byte generational <code>FHordeFlowObstacleHandle</code>. Pass <code>Cost = 255</code> for an impassable wall, or <code>2..254</code> for a walkable weighted slow/hazard zone (e.g. <code>Cost = 6</code> makes swarms route around mud unless forced through, and modulates agent speed inside the zone).</li>
-        <li><code>RemoveObstacle</code> / <code>ClearDynamicObstacles</code>: Deterministically recomputes affected cells from the base layer plus remaining active obstacles with zero cost drift when overlapping zones are added or removed in any order.</li>
+        <li><code>RemoveObstacle</code> / <code>ClearDynamicObstacles</code>: Deterministically recomputes affected cells from the base layer plus remaining active obstacles with zero cost drift when overlapping zones are added or removed in any order. Clearing dynamic obstacles also clears active <code>UHordeFlowObstacleComponent</code> registrations until <code>RegisterObstacle()</code> is called again.</li>
       </ul>
 
       <h3>Drop-In <code>UHordeFlowObstacleComponent</code></h3>
@@ -114,7 +114,7 @@
 
       <h2 id="swarm">4. Mode 1: High-FPS ISM Swarm Runner (10,000+ Agents)</h2>
       <p>
-        Place an <code>AHordeFlowSwarmRunner</code> (or add <code>UHordeFlowSwarmComponent</code> + <code>UHordeFlowInstancedStaticMeshComponent</code> to your own Actor; <code>UHordeFlowSwarmComponent</code> auto-binds the owner's ISM component on register/BeginPlay, or you can bind one explicitly via <code>SetTargetISMComponent</code> before spawning, which clears existing agents when changed):
+        Place an <code>AHordeFlowSwarmRunner</code> (or add <code>UHordeFlowSwarmComponent</code> + <code>UHordeFlowInstancedStaticMeshComponent</code> to your own Actor; <code>UHordeFlowSwarmComponent</code> auto-binds a single empty, unclaimed <code>UHordeFlowInstancedStaticMeshComponent</code> on the owner in game worlds without touching unrelated ISMs, or you can bind any ISM explicitly via <code>SetTargetISMComponent</code> before spawning, which clears existing agents when changed):
       </p>
       <ol>
         <li>Assign your unit <code>UStaticMesh</code> and <code>UMaterialInterface</code> on <code>SwarmISM</code>.</li>
