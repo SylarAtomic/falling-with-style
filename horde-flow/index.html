@@ -46,7 +46,7 @@
         <li>Module Split (Shipping-safe):
           <ul>
             <li><code>HordeFlowRuntime</code> (Runtime): Grid, deterministic fixed-point Dijkstra solver, bilinear flow sampler, flat 2D spatial hash, async <code>UE::Tasks</code> world subsystem, ISM Swarm Runner, <code>UHordeFlowAgentComponent</code>, <code>UHordeFlowObstacleComponent</code>, <code>UHordeFlowGridAsset</code>, Blueprint library, and Shipping-safe debug overlay component.</li>
-            <li><code>HordeFlowEditor</code> (Editor): Live Flow Field Debugger Nomad tab (<code>Tools &gt; HordeFlow &gt; Flow Field Debugger</code>) with overlay controls, solver telemetry, and one-click terrain baking.</li>
+            <li><code>HordeFlowEditor</code> (Editor): Live Flow Field Debugger Nomad tab (<code>Tools &gt; HordeFlow &gt; HordeFlow Flow Field Debugger</code>) with overlay controls, solver telemetry, and one-click Editor grid initialization and terrain baking.</li>
           </ul>
         </li>
       </ul>
@@ -73,7 +73,7 @@
       </p>
       <ul>
         <li>Call <code>BakeTerrainHeightAndSlope</code> (or <code>RebakeTerrainRegion</code> for partial runtime updates).</li>
-        <li>Open <code>Tools &gt; HordeFlow &gt; Flow Field Debugger</code> in the Editor and click <strong>Bake &amp; Save Grid Asset</strong> to save the baked terrain into a <code>UHordeFlowGridAsset</code> (<code>UDataAsset</code>).</li>
+        <li>Open <code>Tools &gt; HordeFlow &gt; HordeFlow Flow Field Debugger</code> in the Editor, set your grid dimensions/origin (or click <strong>Initialize Grid</strong>), and click <strong>Bake &amp; Save Grid Asset</strong> to save the baked terrain into a <code>UHordeFlowGridAsset</code> (<code>UDataAsset</code>).</li>
         <li>On <code>BeginPlay</code>, call <code>InitializeGridFromAsset</code> for instant, zero-hitch level startup.</li>
       </ul>
 
@@ -114,11 +114,11 @@
 
       <h2 id="swarm">4. Mode 1: High-FPS ISM Swarm Runner (10,000+ Agents)</h2>
       <p>
-        Place an <code>AHordeFlowSwarmRunner</code> (or add <code>UHordeFlowSwarmComponent</code> + <code>UHordeFlowInstancedStaticMeshComponent</code> to your own Actor):
+        Place an <code>AHordeFlowSwarmRunner</code> (or add <code>UHordeFlowSwarmComponent</code> + <code>UHordeFlowInstancedStaticMeshComponent</code> to your own Actor; <code>UHordeFlowSwarmComponent</code> auto-binds the owner's ISM component on register/BeginPlay, or you can bind one explicitly via <code>SetTargetISMComponent</code> before spawning, which clears existing agents when changed):
       </p>
       <ol>
         <li>Assign your unit <code>UStaticMesh</code> and <code>UMaterialInterface</code> on <code>SwarmISM</code>.</li>
-        <li>Optional shader floats: <code>NumCustomDataFloats = 2</code> writes normalized speed (<code>0..1</code>) to <code>PerInstanceCustomData[0]</code> and your custom/channel float to <code>PerInstanceCustomData[1]</code> (configured before adding instances).</li>
+        <li>Optional shader floats: <code>NumCustomDataFloats = 2</code> writes normalized speed (<code>0..1</code>) to <code>PerInstanceCustomData[0]</code> and initializes <code>PerInstanceCustomData[1]</code> with a per-unit random float (<code>0..1</code>) that you can override via <code>SetAgentCustomFloat</code> (configured before adding instances).</li>
         <li>Spawn units via <code>SpawnSwarmAgents</code> or <code>SpawnAgentsInCircle</code>, passing any <code>GoalChannel</code> <code>FName</code>.</li>
         <li>Control units at runtime with <code>DespawnAgent</code>, <code>DespawnAgentsInRadius</code>, <code>SetAgentChannel</code>, <code>SetAllAgentsChannel</code>, <code>SetAgentCustomFloat</code>, and bind the batched GameThread <code>OnAgentsReachedGoal</code> event.</li>
       </ol>
@@ -146,7 +146,7 @@
 
       <h2 id="debug">7. Live Debug Overlay &amp; Editor Debugger Panel</h2>
       <p>
-        Add <code>UHordeFlowDebugOverlayComponent</code> to any Actor in your level or open <code>Tools &gt; HordeFlow &gt; Flow Field Debugger</code>:
+        Add <code>UHordeFlowDebugOverlayComponent</code> to any Actor in your level or open <code>Tools &gt; HordeFlow &gt; HordeFlow Flow Field Debugger</code>:
       </p>
       <ul>
         <li>Renders <strong>Flow Arrows</strong>, <strong>Integration Distance / Traversal Cost Heatmaps</strong>, <strong>Blocked Cells</strong>, <strong>Goal Cells</strong>, and <strong>Grid Bounds</strong> directly in Editor viewports, PIE, and packaged Shipping builds.</li>
