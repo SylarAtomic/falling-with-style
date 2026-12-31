@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HordeFlow Documentation | Falling With Style</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <div class="brand">
+        <img src="icon.png" alt="HordeFlow icon">
+        <div>
+          <h1>HordeFlow</h1>
+          <p>Documentation for UE 5.7, 5.8, and 5.9 (Win64) &middot; v1.0.0</p>
+        </div>
+      </div>
+      <nav class="top-links">
+        <a class="btn" href="../">All Plugins</a>
+        <a class="btn" href="https://github.com/SylarAtomic/falling-with-style/releases/tag/horde-flow-v1.0.0" target="_blank" rel="noopener">Win64 Demo</a>
+        <a class="btn btn-primary" href="https://discord.gg/sVHjg5qYwW" target="_blank" rel="noopener">Discord Support</a>
+      </nav>
+    </header>
+
+    <main>
+      <p>
+        HordeFlow is a multi-threaded, deterministic C++ flow-field pathfinding and swarm movement plugin for Unreal Engine 5.7, 5.8, and 5.9 on Windows (Win64). It runs on pure core Unreal Engine modules only with zero third-party or experimental plugin dependencies.
+      </p>
+
+      <nav class="toc" aria-label="Contents">
+        <a href="#install">Installation</a>
+        <a href="#grid">Grid &amp; Terrain Bake</a>
+        <a href="#channels">Named Channels</a>
+        <a href="#obstacles">Obstacles &amp; Pre-Check</a>
+        <a href="#swarm">ISM Swarm Runner</a>
+        <a href="#agents">Actor Agents</a>
+        <a href="#queries">Spatial Queries</a>
+        <a href="#debug">Debug Overlay &amp; Panel</a>
+      </nav>
+
+      <h2 id="install">Installation &amp; Requirements</h2>
+      <ul>
+        <li>Supported Engine Versions: Unreal Engine 5.7, 5.8, and 5.9 (Win64).</li>
+        <li>Plugin Dependencies: None (pure core UE Engine modules only: <code>Core</code>, <code>CoreUObject</code>, <code>Engine</code>, <code>RenderCore</code>, <code>RHI</code> in Runtime; core Editor modules in Editor).</li>
+        <li>Module Split (Shipping-safe):
+          <ul>
+            <li><code>HordeFlowRuntime</code> (Runtime): Grid, deterministic fixed-point Dijkstra solver, bilinear flow sampler, flat 2D spatial hash, async <code>UE::Tasks</code> world subsystem, ISM Swarm Runner, <code>UHordeFlowAgentComponent</code>, <code>UHordeFlowObstacleComponent</code>, <code>UHordeFlowGridAsset</code>, Blueprint library, and Shipping-safe debug overlay component.</li>
+            <li><code>HordeFlowEditor</code> (Editor): Live Flow Field Debugger Nomad tab (<code>Tools &gt; HordeFlow &gt; Flow Field Debugger</code>) with overlay controls, solver telemetry, and one-click terrain baking.</li>
+          </ul>
+        </li>
+      </ul>
+
+      <h2 id="grid">1. Initializing the Flow Grid &amp; Baking Terrain</h2>
+      <p>
+        Every world automatically receives a <code>UHordeFlowWorldSubsystem</code>. Access it in Blueprints via <strong>Get HordeFlow Subsystem</strong> (<code>UHordeFlowBlueprintLibrary</code>) or in C++ via <code>World-&gt;GetSubsystem&lt;UHordeFlowWorldSubsystem&gt;()</code>.
+      </p>
+
+      <h3>Option A: Flat / Runtime Grid Initialization</h3>
+      <p>Call <code>InitializeHordeFlowGrid</code> with an <code>FHordeFlowGridConfig</code>:</p>
+      <ul>
+        <li><code>Origin</code>: Minimum world-space XY corner and fallback floor Z.</li>
+        <li><code>CellSize</code>: Square cell size in cm (e.g. <code>100.0</code> for 1m cells).</li>
+        <li><code>Width</code> / <code>Height</code>: Grid cell dimensions (e.g. <code>96x96</code> or <code>128x128</code>).</li>
+        <li><code>bAllowDiagonalMovement</code>: Enables 8-way movement with strict corner-cutting prevention around blocked cells.</li>
+        <li><code>CostCombineMode</code>: <code>Max</code> (default, deterministic) or <code>Additive</code> for overlapping walkable weighted cost zones.</li>
+        <li><code>MaxSlopeDegrees</code> / <code>SlopeCostPenaltyScale</code> / <code>MaxStepHeight</code>: Controls slope blocking, gradual uphill traversal cost penalties, and automatic blocking of sheer cliff ledges (default <code>MaxStepHeight = 75 cm</code>).</li>
+      </ul>
+
+      <h3>Option B: Terrain Height &amp; Slope Baking + Zero-Hitch <code>UHordeFlowGridAsset</code></h3>
+      <p>
+        HordeFlow bakes terrain heights, walkable ramps, steep cliffs, and static surface costs using <code>UWorld::LineTraceSingleByChannel</code> so Landscapes, StaticMeshes, and custom collision work uniformly with zero extra module dependencies:
+      </p>
+      <ul>
+        <li>Call <code>BakeTerrainHeightAndSlope</code> (or <code>RebakeTerrainRegion</code> for partial runtime updates).</li>
+        <li>Open <code>Tools &gt; HordeFlow &gt; Flow Field Debugger</code> in the Editor and click <strong>Bake &amp; Save Grid Asset</strong> to save the baked terrain into a <code>UHordeFlowGridAsset</code> (<code>UDataAsset</code>).</li>
+        <li>On <code>BeginPlay</code>, call <code>InitializeGridFromAsset</code> for instant, zero-hitch level startup.</li>
+      </ul>
+
+      <h2 id="channels">2. Named Goal Channels &amp; Async <code>UE::Tasks</code> Solves</h2>
+      <p>
+        HordeFlow supports any number of independent named goal channels (<code>FName</code>, e.g. <code>"Default"</code>, <code>"CoreBase"</code>, <code>"Secondary"</code>). Each channel solves asynchronously on background <code>UE::Tasks</code> worker threads over immutable snapshotted cost buffers and drains cleanly on PIE stop or world teardown.
+      </p>
+      <ul>
+        <li><code>SetChannelGoalLocation</code> / <code>SetChannelGoalLocations</code>: Sets one or more goal points. Pass <code>bSolveImmediately = true</code> on <code>BeginPlay</code> for frame-0 readiness, or <code>false</code> during gameplay for non-blocking background solves.</li>
+        <li><code>SetChannelGoalActor</code>: Tracks a moving Actor and only dirties the channel when the Actor enters a new grid cell.</li>
+        <li><code>SampleFlowDirection</code>: Returns the corner-safe bilinear flow vector at any world position while masking out blocked or unreachable neighbors.</li>
+      </ul>
+
+      <h2 id="obstacles">3. Dynamic Obstacles, Cost Zones &amp; <code>WouldObstacleBlockPath()</code></h2>
+      <h3>Procedural &amp; Blueprint API</h3>
+      <ul>
+        <li><code>AddBoxObstacle</code> / <code>AddCircleObstacle</code> / <code>AddCellsObstacle</code>: Returns an 8-byte generational <code>FHordeFlowObstacleHandle</code>. Pass <code>Cost = 255</code> for an impassable wall, or <code>2..254</code> for a walkable weighted slow/hazard zone (e.g. <code>Cost = 6</code> makes swarms route around mud unless forced through, and modulates agent speed inside the zone).</li>
+        <li><code>RemoveObstacle</code> / <code>ClearDynamicObstacles</code>: Deterministically recomputes affected cells from the base layer plus remaining active obstacles with zero cost drift when overlapping zones are added or removed in any order.</li>
+      </ul>
+
+      <h3>Drop-In <code>UHordeFlowObstacleComponent</code></h3>
+      <p>Attach <strong>HordeFlow Obstacle</strong> to any wall, building, destructible, or moving hazard Actor:</p>
+      <ul>
+        <li>Choose <code>Shape = Box</code> (custom <code>BoxExtent</code> or <code>bUseOwnerBounds = true</code>) or <code>Circle</code> (<code>CircleRadius</code>).</li>
+        <li>Set <code>TraversalCost</code> (<code>255</code> = blocked wall, <code>1..254</code> = weighted cost zone).</li>
+        <li>Enable <code>bDynamicTracking</code> to update footprint cells automatically when the Actor moves past <code>UpdateMoveThreshold</code>. Destroying the Actor removes its obstacle cleanly.</li>
+      </ul>
+
+      <h3><code>WouldObstacleBlockPath()</code> Pre-Check</h3>
+      <div class="note">
+        Designed for live tower-defense wall placement and RTS building hover checks. Runs with reusable zero-allocation scratch buffers without mutating the live grid.
+      </div>
+      <ul>
+        <li><code>WouldBoxObstacleBlockPath (ChannelName, WorldBounds, ProbeLocations, bIgnoreAlreadyUnreachableProbes = true)</code></li>
+        <li><code>WouldBoxObstacleBlockActiveAgents (ChannelName, WorldBounds, bIgnoreAlreadyUnreachableProbes = true)</code>: Automatically checks all cells currently occupied by both ISM swarm agents and Actor agents following <code>ChannelName</code>.</li>
+        <li>With <code>bIgnoreAlreadyUnreachableProbes = true</code> (default), an already-trapped unit cannot permanently reject future valid wall placements. Covering every remaining goal cell always returns <code>true</code>.</li>
+      </ul>
+
+      <h2 id="swarm">4. Mode 1: High-FPS ISM Swarm Runner (10,000+ Agents)</h2>
+      <p>
+        Place an <code>AHordeFlowSwarmRunner</code> (or add <code>UHordeFlowSwarmComponent</code> + <code>UHordeFlowInstancedStaticMeshComponent</code> to your own Actor):
+      </p>
+      <ol>
+        <li>Assign your unit <code>UStaticMesh</code> and <code>UMaterialInterface</code> on <code>SwarmISM</code>.</li>
+        <li>Optional shader floats: <code>NumCustomDataFloats = 2</code> writes normalized speed (<code>0..1</code>) to <code>PerInstanceCustomData[0]</code> and your custom/channel float to <code>PerInstanceCustomData[1]</code> (configured before adding instances).</li>
+        <li>Spawn units via <code>SpawnSwarmAgents</code> or <code>SpawnAgentsInCircle</code>, passing any <code>GoalChannel</code> <code>FName</code>.</li>
+        <li>Control units at runtime with <code>DespawnAgent</code>, <code>DespawnAgentsInRadius</code>, <code>SetAgentChannel</code>, <code>SetAllAgentsChannel</code>, <code>SetAgentCustomFloat</code>, and bind the batched GameThread <code>OnAgentsReachedGoal</code> event.</li>
+      </ol>
+      <p>
+        <code>UHordeFlowInstancedStaticMeshComponent</code> keeps render bounds covering the active flow grid (preventing frustum-culling pop-out), disables Ray Tracing and Lumen GI overhead by default, and pushes transforms and custom data through Unreal's incremental GPU delta path (<code>bMarkRenderStateDirty = false</code>) with <code>SetHasPerInstancePrevTransforms(true)</code> preserving accurate <code>PrevTransform</code> across spawn and swap-remove (zero 1-frame TSR streaks).
+      </p>
+
+      <h2 id="agents">5. Mode 2: Drop-In <code>UHordeFlowAgentComponent</code> (Actors &amp; Pawns)</h2>
+      <p>Attach <strong>HordeFlow Agent</strong> to any <code>AActor</code>, <code>APawn</code>, or <code>ACharacter</code>:</p>
+      <ul>
+        <li>Configure <code>GoalChannel</code>, <code>AgentRadius</code>, <code>AvoidanceRadius</code>, <code>FlowWeight</code>, and <code>AvoidanceWeight</code>.</li>
+        <li>Leave <code>bParticipateInSpatialHash = true</code> so the Actor mutually avoids both 10,000-unit ISM swarms and other Actor agents, and appears in unified spatial queries.</li>
+        <li>Enable <code>bAutoApplyToPawnMovement = true</code> to feed <code>APawn::AddMovementInput</code> automatically on possessed Pawns/Characters, or read <code>GetDesiredMoveDirection</code>, <code>GetFlowDirection</code>, <code>GetAvoidanceVector</code>, <code>IsGoalReachable</code>, and <code>GetDistanceToGoal</code> in Blueprints or C++.</li>
+      </ul>
+
+      <h2 id="queries">6. Unified 2D Spatial Queries</h2>
+      <p>
+        HordeFlow rebuilds a zero-allocation flat counting-sort 2D spatial hash every tick covering both ISM swarm agents and opted-in Actor agents:
+      </p>
+      <ul>
+        <li><code>QueryAgentsInRadius (Center, Radius, FilterMask, MaxResults, bSortByDistance)</code></li>
+        <li><code>FindNearestAgent (Center, MaxRadius, OutHit, FilterMask)</code></li>
+        <li><code>GetHitActorFromQueryHit</code>: Returns the owning <code>AActor*</code> directly for Actor agents or the <code>AHordeFlowSwarmRunner</code> for ISM agents.</li>
+      </ul>
+
+      <h2 id="debug">7. Live Debug Overlay &amp; Editor Debugger Panel</h2>
+      <p>
+        Add <code>UHordeFlowDebugOverlayComponent</code> to any Actor in your level or open <code>Tools &gt; HordeFlow &gt; Flow Field Debugger</code>:
+      </p>
+      <ul>
+        <li>Renders <strong>Flow Arrows</strong>, <strong>Integration Distance / Traversal Cost Heatmaps</strong>, <strong>Blocked Cells</strong>, <strong>Goal Cells</strong>, and <strong>Grid Bounds</strong> directly in Editor viewports, PIE, and packaged Shipping builds.</li>
+        <li>Uses Shipping-safe discrete gradient bands via <code>FColoredMaterialRenderProxy</code> on <code>GEngine-&gt;DebugMeshMaterial</code> (plus an optional translucent vertex-color <code>CustomHeatmapMaterial</code> override).</li>
+        <li>The Editor Debugger panel displays live ISM + Actor agent counts, obstacle count, grid memory footprint, spatial hash build ms, per-channel solve ms, and provides one-click <strong>Bake Terrain Height &amp; Slope</strong> and <strong>Bake &amp; Save Grid Asset</strong> actions.</li>
+      </ul>
+
+      <h3>Playable Demo Controls (Win64 Shipping Build)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Input</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>LMB</code> (Click / Drag)</td>
+            <td>Place or remove walls (or slow cost zones) with live <code>WouldObstacleBlockPath()</code> hover preview</td>
+          </tr>
+          <tr>
+            <td><code>RMB</code> / <code>Shift + RMB</code></td>
+            <td>Move the Gold (Cyan channel) or Magenta channel goal beacon</td>
+          </tr>
+          <tr>
+            <td><code>1</code> / <code>2</code> / <code>3</code></td>
+            <td>Toggle Flow Arrows, Integration/Cost Heatmap, and Blocked Cells overlay</td>
+          </tr>
+          <tr>
+            <td><code>4</code> / <code>5</code></td>
+            <td>Switch Wall vs 6x Slow Zone brush / Switch debug overlay channel</td>
+          </tr>
+          <tr>
+            <td><code>WASD</code> / Scroll / <code>R</code></td>
+            <td>Pan &amp; zoom camera / Reset placed walls</td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+
+    <footer>
+      <span>&copy; Falling With Style &middot; HordeFlow v1.0.0</span>
+      <span><a href="../">Studio Hub</a> &middot; <a href="https://discord.gg/sVHjg5qYwW" target="_blank" rel="noopener">Discord Support</a></span>
+    </footer>
+  </div>
+</body>
+</html>
